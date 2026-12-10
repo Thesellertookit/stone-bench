@@ -1116,7 +1116,8 @@ function finish(P, M, groups, old, dry){
   S.stones = P.list.map(s => ({x: s.x, y: s.y, L: map.get(s.key)}));
   if (!layerById(S.active)) S.active = S.layers[0].id;
   S.mask = M; S.manual = false; S.sel.clear(); rebuildIndex();
-  const first = !H.stack.length || !S._fitted; commit(); if (first){ fitView(); S._fitted = true; }
+  const fitKey = Math.round(M.W) + 'x' + Math.round(M.H) + (S.art && S.art.name);
+  commit(); if (fitKey !== S._fitKey){ fitView(); S._fitKey = fitKey; }
   if (P.capped) toast('Stopped at ' + fmt(MAX_STONES) + ' stones. Use a bigger stone or a smaller size.', 5000);
 }
 
@@ -1766,15 +1767,18 @@ function runCheck(){
   }
   // dedupe overlaps: keep one of each conflicting pair
   out.overlap = [...new Set(out.overlap)];
-  if (S.mask){
-    const M = S.mask, regs = M.regions || [{key:'r0', mask: M.fg, dist: M.distAll}];
-    const keyLayer = new Map(S.layers.map(l => [l.key, l]));
-    for (const R of regs){ const L = keyLayer.get(R.key); if (!L || !L.visible) continue; const b = bbox(R.mask, M); if (!b) continue; const p = pitchOf(L.d, L.d, c); const ins = L.d/2*c.inset*M.pxmm;
-      for (const q of latticePoints(b, p*0.5, 'square', 0, 0)){ const i = px(M, q[0], q[1]); if (i < 0 || !R.mask[i] || R.dist[i] < ins) continue; if (!conflicts(q[0], q[1], L.d, null, 0.999) && !out.gaps.some(g => Math.hypot(g.x - q[0], g.y - q[1]) < p)) out.gaps.push({x: q[0], y: q[1], L: L.id, gap: true}); if (out.gaps.length > 2000) break; } }
-  }
+  out.gaps = findGaps(c);
   CHECK = out; renderCheck(); OV.issues = [...out.overlap, ...out.outside, ...out.stray, ...out.gaps]; dirty = true;
   setTimeout(() => { OV.issues = null; dirty = true; }, 6000);
   toast('Check finished.');
+}
+function findGaps(c){
+  const gaps = []; if (!S.mask) return gaps;
+  const M = S.mask, regs = M.regions || [{key:'r0', mask: M.fg, dist: M.distAll}];
+  const keyLayer = new Map(S.layers.map(l => [l.key, l]));
+  for (const R of regs){ const L = keyLayer.get(R.key); if (!L || !L.visible) continue; const b = bbox(R.mask, M); if (!b) continue; const p = pitchOf(L.d, L.d, c); const ins = L.d/2*c.inset*M.pxmm;
+    for (const q of latticePoints(b, p*0.5, 'square', 0, 0)){ const i = px(M, q[0], q[1]); if (i < 0 || !R.mask[i] || R.dist[i] < ins) continue; if (!conflicts(q[0], q[1], L.d, null, 0.999) && !gaps.some(g => Math.hypot(g.x - q[0], g.y - q[1]) < p)) gaps.push({x: q[0], y: q[1], L: L.id, gap: true}); if (gaps.length > 2000) break; } }
+  return gaps;
 }
 function renderCheck(){
   const o = CHECK; if (!o) return;
@@ -1784,7 +1788,7 @@ function renderCheck(){
   $$('#checkOut [data-show]').forEach(b => b.onclick = () => { OV.issues = o[b.dataset.show]; const s = OV.issues[0]; if (s){ const r = cv().getBoundingClientRect(); S.view.x = r.width/2 - s.x*S.view.zoom; S.view.y = r.height/2 - s.y*S.view.zoom; } dirty = true; });
   $$('#checkOut [data-skip]').forEach(b => b.onclick = () => { o[b.dataset.skip] = []; OV.issues = null; renderCheck(); dirty = true; });
   $$('#checkOut [data-fix]').forEach(b => b.onclick = () => { const k = b.dataset.fix;
-    if (k === 'gaps'){ let n = 0; for (const g of o.gaps){ const L = layerById(g.L); if (L && !conflicts(g.x, g.y, L.d, null, 0.999)){ const s = {x: g.x, y: g.y, L: g.L}; S.stones.push(s); IDX.add(s); n++; } } toast('Filled ' + n + ' gaps'); }
+    if (k === 'gaps'){ let n = 0, list = o.gaps; for (let pass = 0; pass < 8 && list.length; pass++){ for (const g of list){ const L = layerById(g.L); if (L && !conflicts(g.x, g.y, L.d, null, 0.999)){ const s = {x: g.x, y: g.y, L: g.L}; S.stones.push(s); IDX.add(s); n++; } } list = findGaps(cfg()); } toast('Filled ' + n + ' gaps'); }
     else { const kill = new Set(o[k]); S.stones = S.stones.filter(s => !kill.has(s)); toast('Removed ' + kill.size + ' stones'); }
     o[k] = []; S.manual = true; rebuildIndex(); OV.issues = null; commit(); renderCheck(); });
 }
@@ -2189,7 +2193,7 @@ function doGenerateSafe(){ try { doGenerate(); } catch(e){ toast(e.message, 5000
 
 /* ---------- demo mode ---------- */
 const DEMO = true;
-const BUY_URL = 'https://www.etsy.com/';
+const BUY_URL = 'https://www.etsy.com/listing/4637173706/rhinestone-template-maker-software-photo';
 const LOCKS = DEMO ? {photo:1, logo:1, fontfile:1, arctext:1, contour:1, outline:1, fade:1, detail:1, lasso:1, linetool:1, transform:1, layers:1, bigsize:1, bgclean:1, material:1, bridge:1, cutview:1, cost:1, projects:1, jobs:1, ai:1} : {};
 const LOCK_NAMES = {photo:'Photo to stones', logo:'Multi-colour logos', fontfile:'Your own font files', arctext:'Text on an arc', contour:'Follow-the-shape fill', outline:'Outline styles', fade:'Scatter fade', detail:'Detail stones', lasso:'Lasso select', linetool:'Line and arc tools', transform:'Rotate, flip and align', layers:'Extra colour layers', bigsize:'Sizes over 20 cm', bgclean:'Background clean-up', material:'Template materials and clearance', bridge:'Bridge and gap control', cutview:'Cut-hole preview', cost:'Cost and pricing calculator', projects:'Save and open projects', jobs:'Client jobs list', ai:'Ask AI assistant', export:'Export'};
 const TRIED = new Set();
